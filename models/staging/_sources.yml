@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: raw
+    database: FINANCE_ANALYTICS
+    schema: RAW
+    description: Synthetic source data landed untouched from CSV extracts.
+    tables:
+      - name: raw_securities
+        description: Security master as delivered by the source system.
+        columns:
+          - name: security_id
+            tests: [unique, not_null]
+      - name: raw_accounts
+        columns:
+          - name: account_id
+            tests: [unique, not_null]
+      - name: raw_prices
+        description: Daily closing prices by security and listing currency.
+      - name: raw_fx_rates
+        description: Daily EUR-based FX rates.
+      - name: raw_transactions
+        columns:
+          - name: transaction_id
+            tests: [unique, not_null]
