@@ -2,6 +2,8 @@
 -- Generated, not sourced: a reporting calendar includes empty days.
 -- is_business_day derives from the FX calendar (markets-open days).
 
+{{ config(materialized='table') }}
+
 with calendar as (
 
     select

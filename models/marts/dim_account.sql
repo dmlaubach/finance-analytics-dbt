@@ -1,3 +1,6 @@
+
+{{ config(materialized='table') }}
+
 -- Dimension: one row per account.
 
 select

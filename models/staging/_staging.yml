@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: stg_securities
+    description: Cleaned security reference data, one row per security.
+  - name: stg_accounts
+    description: Cleaned account reference data, one row per account.
+  - name: stg_prices
+    description: Daily closing prices per security, positive prices only.
+  - name: stg_fx_rates
+    description: Daily EUR-based FX rates for USD and GBP.
+  - name: stg_transactions
+    description: Trades with gross amount computed, one row per transaction.

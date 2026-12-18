@@ -1,3 +1,5 @@
+{{ config(materialized='table') }}
+
 select
     md5(security_id) as security_key,
     security_id,
