@@ -1,15 +1,113 @@
-Welcome to your new dbt project!
+# Finance Analytics Warehouse (dbt + Snowflake)
 
-### Using the starter project
+A production-shaped analytics warehouse for portfolio positions, built with
+dbt Core and Snowflake on synthetic finance data.
 
-Try running the following commands:
-- dbt run
-- dbt test
+The model I built at Empower was far more complex in data concepts than this
+project. I built it in Alteryx, outputting extracts for dashboards and Excel
+reporting templates. dbt is the platform that would have made that project
+version-controlled, tested, and documented — so I rebuilt a slice of that
+world in dbt and Snowflake to learn it properly: staging, intermediate and
+marts layers, price carry-forward with flags, EUR/USD switchable reporting,
+and a reconciliation test that proves positions tie back to transactions.
 
+## What it does
 
-### Resources:
-- Learn more about dbt [in the docs](https://docs.getdbt.com/docs/introduction)
-- Check out [Discourse](https://discourse.getdbt.com/) for commonly asked questions and answers
-- Join the [chat](https://community.getdbt.com/) on Slack for live discussions and support
-- Find [dbt events](https://events.getdbt.com) near you
-- Check out [the blog](https://blog.getdbt.com/) for the latest news on dbt's development and best practices
+Starting from raw securities, accounts, prices, FX rates and transactions,
+the warehouse produces a daily position snapshot valued in local currency,
+EUR and USD — 378,308 position rows across 20 accounts and 120 securities,
+reconciling exactly to the underlying trades.
+
+![Lineage](docs/lineage.png)
+
+## Architecture
+
+**Staging** (`models/staging/`) — one model per source table, light cleaning
+only, no joins or business logic. Downstream models read staging, never raw.
+
+**Intermediate** (`models/intermediate/`) — the computation layer:
+- `int_daily_positions` — daily holdings state derived from transactions:
+  account x security combinations cross-joined to the business-day calendar,
+  running quantity, zero positions filtered.
+- `int_positions_priced` — positions valued at closing price in listing
+  currency. Missing prices are carried forward from the last available close
+  and flagged (`is_price_carried_forward`), including a delisted security
+  held after its prices stop.
+- `int_positions_fx` — conversion to EUR and USD through an EUR hub:
+  divide into EUR, multiply EUR into USD. Switchable reporting currency was
+  a design goal from day one.
+
+**Marts** (`models/marts/`) — star schema for reporting, materialized as
+tables (compute once at build, cheap reads for BI; staging and intermediate
+stay views):
+- `dim_security`, `dim_account`, `dim_date` (generated calendar with
+  business-day flag)
+- `fct_position_daily` — daily snapshot at the same grain as intermediate,
+  so totals reconcile exactly
+- `fct_transactions` — one row per trade, signed quantity (buys positive,
+  sells negative) so the fact sums to positions
+
+**Snapshot** (`snapshots/`) — `snap_security` captures security attribute
+history as SCD Type 2 via dbt snapshot (check strategy). The mart dimension
+is current-only; the snapshot supports as-of reporting, with a
+history-aware dimension as the documented upgrade path.
+
+## Design decisions
+
+- **Price carry-forward with flags, never silent.** 2,599 position rows use
+  a carried-forward price; every one is flagged so consumers can decide how
+  to treat stale valuations.
+- **EUR-hub FX.** Rates are EUR-based; conversion divides into EUR and
+  multiplies out to USD. One hub currency, no pairwise rate explosion.
+- **Fact grain matches intermediate exactly.** A mart at a different grain
+  than its source is where reconciliation arguments start.
+- **Hashed surrogate keys** on dimensions, carried as foreign keys on facts:
+  fixed-length uniform keys that index efficiently at scale and give each
+  dimension version a unique identity in the versioning case.
+- **Tests as controls.** Unique/not_null on grains, relationships from
+  facts to dimensions, accepted values on currency, and a singular
+  reconciliation test proving final positions tie to signed transactions.
+  That test initially failed on 79 fully-sold combinations — the model
+  filters zero positions, so "latest row" is not current state. The fix
+  (compare on the final date) is the kind of bug tests exist to catch.
+
+## Known limitations (deliberate, documented)
+
+- **Positions derived from transactions.** In production, positions come
+  from the accounting system at tax-lot grain and transactions reconcile
+  against them. Here, synthetic trades are the only source, so daily state
+  is derived via calendar grid and running totals.
+- **Business days derived from the FX calendar.** Production would use a
+  maintained exchange calendar; a feed outage should not reclassify a
+  Tuesday.
+- **Snapshot detection timestamps.** dbt records when a change was
+  detected, not when it occurred or why. Production finance, where
+  back-office corrections and reversals are routine, wants
+  source-provided effective dating.
+- **Synthetic data.** Generated by `scripts/generate_synthetic_data.py`
+  (seeded, reproducible), including deliberate imperfections: missing
+  price days and a delisted security.
+
+## How to run
+
+```bash
+python scripts/generate_synthetic_data.py   # synthetic raw CSVs
+python scripts/load_raw_to_snowflake.py     # load RAW schema in Snowflake
+dbt run                                     # staging, intermediate, marts
+dbt snapshot                                # SCD2 security history
+dbt test                                    # grains, relationships, reconciliation
+dbt docs generate && dbt docs serve         # lineage and data dictionary
+```
+
+Requires a Snowflake account and a `profiles.yml` (not in this repo) with
+database `FINANCE_ANALYTICS`. Development followed branch-based workflow:
+feature branch, pull request, merge to main.
+
+## About
+
+Built by Derek Laubach — Senior Analytics Engineer / Finance Data Architect,
+15+ years in financial data (Empower, US Bank), SnowPro Core and dbt
+Developer certified, based in Sondrio, Italy, available for B2B contracts
+via P.IVA. This project is the modernization of tools I have used
+professionally for years — SQL, Alteryx, Qlik, Power BI, Tableau — into the
+dbt/Snowflake stack, built in public.
