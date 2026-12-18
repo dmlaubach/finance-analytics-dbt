@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: dim_security
+    description: One row per security, including delisted.
+    columns:
+      - name: security_key
+        tests: [unique, not_null]
+      - name: security_id
+        tests: [unique, not_null]
+
+  - name: dim_account
+    description: One row per account.
+    columns:
+      - name: account_key
+        tests: [unique, not_null]
+      - name: account_id
+        tests: [unique, not_null]
+
+  - name: dim_date
+    description: One row per calendar day, generated.
+    columns:
+      - name: date_key
+        tests: [unique, not_null]
+
+  - name: fct_position_daily
+    description: Daily position snapshot, account x security x date.
+    columns:
+      - name: position_key
+        tests: [unique, not_null]
+      - name: account_key
+        tests:
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+      - name: security_key
+        tests:
+          - relationships:
+              to: ref('dim_security')
+              field: security_key
+      - name: date_key
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: market_value_eur
+        tests: [not_null]
+      - name: market_value_usd
+        tests: [not_null]
+
+  - name: fct_transactions
+    description: One row per trade, signed quantity.
+    columns:
+      - name: transaction_id
+        tests: [unique, not_null]
+      - name: account_key
+        tests:
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+      - name: security_key
+        tests:
+          - relationships:
+              to: ref('dim_security')
+              field: security_key
